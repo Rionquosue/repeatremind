@@ -21,8 +21,10 @@ final class TaskSounds {
 
     private TaskSounds() { }
 
-    static Uri uri(Task task) {
-        return task.sound == null || task.sound.isEmpty() ? Settings.System.DEFAULT_ALARM_ALERT_URI : Uri.parse(task.sound);
+    static Uri uri(Task task) { return uri(task.sound); }
+
+    static Uri uri(String sound) {
+        return sound == null || sound.isEmpty() ? Settings.System.DEFAULT_ALARM_ALERT_URI : Uri.parse(sound);
     }
 
     static String title(Context context, Uri sound) {
@@ -35,17 +37,19 @@ final class TaskSounds {
         }
     }
 
-    private static String channelId(Task task) { return PREFIX + Integer.toHexString(uri(task).toString().hashCode()); }
+    private static String channelId(String sound) { return PREFIX + Integer.toHexString(uri(sound).toString().hashCode()); }
 
-    /** The channel for an audible task's reminders, created on first use. */
-    static String channel(Context context, Task task) {
+    static String channel(Context context, Task task) { return channel(context, task.sound); }
+
+    /** The channel for an audible reminder's sound, created on first use. */
+    static String channel(Context context, String picked) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        String id = channelId(task);
+        String id = channelId(picked);
         if (manager.getNotificationChannel(id) == null) {
-            Uri sound = uri(task);
+            Uri sound = uri(picked);
             NotificationChannel channel = new NotificationChannel(id,
                     "Audible reminders · " + title(context, sound), NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("Task reminders that play an alarm sound");
+            channel.setDescription("Reminders that play an alarm sound");
             channel.setSound(sound, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             channel.enableVibration(true);
@@ -55,10 +59,11 @@ final class TaskSounds {
     }
 
     /** Deletes sound channels no task uses any more, so the system settings list only live ones. */
-    static void prune(Context context, List<Task> tasks) {
+    static void prune(Context context, List<Task> tasks, List<OneTime> once) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         Set<String> used = new HashSet<>();
-        for (Task task : tasks) if (task.audible) used.add(channelId(task));
+        for (Task task : tasks) if (task.audible) used.add(channelId(task.sound));
+        for (OneTime reminder : once) if (reminder.audible) used.add(channelId(reminder.sound));
         for (NotificationChannel channel : manager.getNotificationChannels()) {
             if (channel.getId().startsWith(PREFIX) && !used.contains(channel.getId())) {
                 manager.deleteNotificationChannel(channel.getId());
