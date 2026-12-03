@@ -206,6 +206,27 @@ public final class SmokeInstrumentation extends Instrumentation {
             current.actions[1].actionIntent.send();
             await(() -> store.load().get(0).skipped, "Current notification Ignore works");
             notifications.cancelAll();
+            Task loud = store.load().get(0); loud.audible = true;
+            String soundChannel = TaskSounds.channel(context, loud);
+            android.app.NotificationChannel created = notifications.getNotificationChannel(soundChannel);
+            check(created != null && created.getAudioAttributes().getUsage() == android.media.AudioAttributes.USAGE_ALARM
+                    && android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI.equals(created.getSound()),
+                    "Audible reminders get an alarm-volume channel with the default alarm sound");
+            TaskSounds.prune(context, store.load(), store.oneTimes());
+            check(notifications.getNotificationChannel(soundChannel) == null, "Sound channels no task uses are removed");
+
+            // A one-time reminder that has come due plays once and moves to Old.
+            java.util.List<OneTime> once = store.oneTimes();
+            OneTime soon = new OneTime();
+            soon.id = store.nextOnceId(once); soon.title = "One-time smoke test"; soon.at = System.currentTimeMillis() - 1000;
+            once.add(soon); store.oneTimes(once);
+            Reminders.reconcile(context, false);
+            check(store.oneTimes().stream().anyMatch(r -> r.id == soon.id && r.old), "A due one-time reminder moves to Old");
+            await(() -> Arrays.stream(notifications.getActiveNotifications())
+                    .anyMatch(n -> n.getId() == Reminders.onceNotification(soon.id)), "A due one-time reminder plays");
+            Reminders.reconcile(context, false);
+            check(store.oneTimes().stream().filter(r -> r.id == soon.id).allMatch(r -> r.old), "It plays only once");
+            notifications.cancel(Reminders.onceNotification(soon.id));
             for (int theme = 0; theme < 3; theme++) {
                 store.theme(theme);
                 Activity themed = startActivitySync(new Intent(context, MainActivity.class)
@@ -216,6 +237,9 @@ public final class SmokeInstrumentation extends Instrumentation {
                 if (theme == 0) {
                     ui(() -> findText(themed, "Resume").performClick()); waitForIdleSync();
                     check(!store.load().get(0).skipped && store.load().get(0).followUpAt > 0, "Resume restores follow-ups");
+                    ui(() -> findText(themed, "One time").performClick()); waitForIdleSync();
+                    await(() -> findText(themed, "One-time smoke test") != null && findText(themed, "Renew") != null,
+                            "One time room lists the played reminder under Old with Renew");
                 }
                 screenshot("smoke-theme-" + theme + ".png");
                 ui(themed::finish); waitForIdleSync();

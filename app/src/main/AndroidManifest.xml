@@ -13,6 +13,8 @@
         <activity android:name=".TaskEditorActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".WorkDayActivity" android:exported="false" />
+        <activity android:name=".OneTimeActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ExportActivity" android:exported="false" />
         <activity android:name=".WorkdaysActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />

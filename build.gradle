@@ -11,7 +11,8 @@ tasks.register('compileRecurrenceTests', JavaCompile) {
             'app/src/main/java/style/spacedragon/repeatremind/Workdays.java',
             'app/src/main/java/style/spacedragon/repeatremind/WorkText.java',
             'app/src/main/java/style/spacedragon/repeatremind/WorkLog.java',
-            'app/src/main/java/style/spacedragon/repeatremind/WorkCsv.java') + fileTree('tests').matching { include '*.java' }
+            'app/src/main/java/style/spacedragon/repeatremind/WorkCsv.java',
+            'app/src/main/java/style/spacedragon/repeatremind/OneTime.java') + fileTree('tests').matching { include '*.java' }
     classpath = files()
     sourceCompatibility = '17'
     targetCompatibility = '17'

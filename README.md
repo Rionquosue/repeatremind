@@ -7,8 +7,8 @@ Android cloud backup and device transfer are disabled.
 
 ## Use
 
-The app has three rooms, switched with the icon bar at the bottom: **Reminders**, **Missed days** and
-**Work tracker**.
+The app has four rooms, switched with the icon bar at the bottom: **Reminders**, **One time**,
+**Missed days** and **Work tracker**.
 
 - Tap **+** to add a task. An empty list shows only an arrow and the add button below the header.
 - Choose every day, selected weekdays, weekly, bi-weekly, monthly, or yearly.
@@ -34,6 +34,14 @@ The app has three rooms, switched with the icon bar at the bottom: **Reminders**
 - Enable **Send additional reminders if not complete** and choose a wait in minutes, hours,
   or days (1 minute to 365 days). Each delivered reminder starts another wait. Regular calendar
   occurrences keep their original schedule; a new occurrence replaces an older unfinished one.
+- **Audible alarm** in the task editor makes that task's reminders and follow-ups play a sound at alarm
+  volume, so they are heard with the ringer silenced. **Sound** opens Android's own picker, listing alarm and
+  notification sounds; the default is the system alarm sound. Each sound gets its own notification channel
+  ("Audible reminders · <sound>"), shared by the tasks using it and removed when none do.
+- **One time** (its own tab) holds reminders that play once at a date and time. Add one with **+**: title,
+  optional notification text, date, time, and an optional **Audible alarm** with its sound. Once it plays it
+  moves to **Old**; **Renew** opens it again with the same time on the next day it is still ahead, to adjust
+  and save. A reminder that came due while the phone was off plays once when it next can.
 - **Ignore** in the list, widget or expanded notification silences that task's reminders for the current
   occurrence only, without marking it complete; the next occurrence reminds as usual. **Resume** undoes it
   that day. An enabled task always reminds; to stop its reminders, pause or disable it.
@@ -170,7 +178,8 @@ covering selected days, leap years, short months, start dates, strict 14-day int
 `ReminderStateTest` checks completion, Ignore/Resume, interval validation, missed alarms,
 stale notification actions, local midnight/DST rollover, saved completion and missed history,
 clock changes, and unchanged recurrence dates for every schedule. `ColourMathTest` checks hex input
-and readable label contrast over a grid of sRGB colours. `ScheduleTest` checks schedule copying,
+and readable label contrast over a grid of sRGB colours. `OneTimeTest` checks that one-time reminders play once and move to Old, renewal times across DST, and
+validation. `ScheduleTest` checks schedule copying,
 validation, list labels, and the date-level recurrence helpers. `WorkdaysTest` checks shift and
 break validation, overnight shifts, reminder lead times across midnight and DST, per-day shifts,
 one delivery per shift, and workday labels. `WorkLogTest` checks the punch clock toggles, totals,

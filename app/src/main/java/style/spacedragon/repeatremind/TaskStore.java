@@ -93,6 +93,54 @@ final class TaskStore {
         return next;
     }
 
+    /** One-time reminders, in the order saved. */
+    List<OneTime> oneTimes() {
+        try {
+            JSONArray data = new JSONArray(preferences.getString("once", "[]"));
+            List<OneTime> list = new ArrayList<>(data.length());
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject json = data.getJSONObject(i);
+                OneTime reminder = new OneTime();
+                reminder.id = json.getInt("id");
+                reminder.title = json.optString("title", "");
+                reminder.text = json.optString("text", "");
+                reminder.at = json.getLong("at");
+                reminder.old = json.optBoolean("old", false);
+                reminder.audible = json.optBoolean("audible", false);
+                reminder.sound = json.optString("sound", "");
+                list.add(reminder);
+            }
+            return list;
+        } catch (JSONException e) {
+            throw new IllegalStateException("Stored one-time reminders could not be read", e);
+        }
+    }
+
+    void oneTimes(List<OneTime> list) {
+        try {
+            JSONArray data = new JSONArray();
+            for (OneTime reminder : list) {
+                data.put(new JSONObject().put("id", reminder.id).put("title", reminder.title).put("text", reminder.text)
+                        .put("at", reminder.at).put("old", reminder.old).put("audible", reminder.audible)
+                        .put("sound", reminder.sound));
+            }
+            if (!preferences.edit().putString("once", data.toString()).commit()) {
+                throw new IllegalStateException("One-time reminders could not be saved");
+            }
+        } catch (JSONException e) {
+            throw new IllegalStateException("One-time reminders could not be saved", e);
+        }
+    }
+
+    int nextOnceId(List<OneTime> list) {
+        int next = preferences.getInt("next_once_id", 1);
+        for (OneTime reminder : list) next = Math.max(next, reminder.id + 1);
+        if (!preferences.edit().putInt("next_once_id", next + 1).commit()) {
+            throw new IllegalStateException("Reminder ID could not be saved");
+        }
+        return next;
+    }
+
     /** The saved work schedule, or null before workdays are set up. */
     Workdays workdays() {
         String data = preferences.getString("work", null);

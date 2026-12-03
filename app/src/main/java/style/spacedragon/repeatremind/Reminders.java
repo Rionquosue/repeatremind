@@ -24,6 +24,8 @@ final class Reminders {
     private static final String CHANNEL = "task_reminders";
     /** Task IDs start at 1, so 0 is free for the before-work reminder. */
     static final int WORK_NOTIFICATION = 0;
+    /** One-time reminders use ids below this, clear of tasks (positive), work (0) and the work controls (-1). */
+    private static final int ONCE_NOTIFICATION = -1000;
     private static final int EXACT_ALARM = 0, FOLLOW_UP_ALARM = 1;
     private static boolean channelReady;
 
@@ -63,10 +65,16 @@ final class Reminders {
     /** Everything one pass loaded, so callers can render without reading storage again. */
     static final class Data {
         final List<Task> tasks;
+        final List<OneTime> once;
         Workdays work;
-        boolean tasksChanged, workChanged;
+        boolean tasksChanged, workChanged, onceChanged;
 
-        Data(List<Task> tasks, Workdays work) { this.tasks = tasks; this.work = work; }
+        Data(List<Task> tasks, Workdays work, List<OneTime> once) { this.tasks = tasks; this.work = work; this.once = once; }
+
+        OneTime oneTime(int id) {
+            for (OneTime reminder : once) if (reminder.id == id) return reminder;
+            return null;
+        }
 
         Task task(int id) {
             for (Task task : tasks) if (task.id == id) return task;
@@ -86,7 +94,7 @@ final class Reminders {
      */
     static Data update(Context context, boolean clockChanged, Change change) {
         TaskStore store = new TaskStore(context);
-        Data data = new Data(store.load(), store.workdays());
+        Data data = new Data(store.load(), store.workdays(), store.oneTimes());
         Instant now = Instant.now();
         ZoneId zone = ZoneId.systemDefault();
         Set<Task> due = new LinkedHashSet<>();
@@ -99,7 +107,12 @@ final class Reminders {
             // update() is idempotent at one instant, so this only brings the changed state up to date.
             refresh(context, data, now, zone, false, due, workDue);
         }
+        // One-time reminders play once, then move to Old, even if notifications are off when they come due.
+        List<OneTime> onceDue = OneTime.due(data.once, now.toEpochMilli());
+        data.onceChanged |= !onceDue.isEmpty();
         store.save(data.tasks, data.tasksChanged, data.work, data.workChanged);
+        if (data.onceChanged) store.oneTimes(data.once);
+        if (data.tasksChanged || data.onceChanged) TaskSounds.prune(context, data.tasks, data.once);
         boolean allowed = allowed(context);
         if (allowed) {
             ensureChannel(context);
@@ -107,12 +120,14 @@ final class Reminders {
                 if (data.tasks.contains(task) && task.remindersActive() && !task.completed) show(context, task, now, zone);
             }
             if (workDue[0] != null && data.work != null && data.work.reminder) showWork(context, data.work, workDue[0]);
+            for (OneTime reminder : onceDue) showOnce(context, reminder);
         }
         long exact = Long.MAX_VALUE, followUp = Long.MAX_VALUE;
         for (Task task : data.tasks) {
             exact = Math.min(exact, task.nextReminder(zone));
             if (allowed) followUp = Math.min(followUp, task.nextFollowUp());
         }
+        exact = Math.min(exact, OneTime.nextAlarm(data.once));
         if (data.work != null) {
             exact = Math.min(exact, data.work.nextAlarm(now, zone));
             exact = Math.min(exact, data.work.nextControlsChange(now, zone));
@@ -212,6 +227,27 @@ final class Reminders {
         }
     }
 
+    static int onceNotification(int id) { return ONCE_NOTIFICATION - id; }
+
+    private static void showOnce(Context context, OneTime reminder) {
+        Intent intent = new Intent(context, MainActivity.class).putExtra("room", MainActivity.ONCE)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent open = PendingIntent.getActivity(context, onceNotification(reminder.id), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String text = reminder.text == null || reminder.text.isEmpty() ? reminder.title : reminder.text;
+        String channel = reminder.audible ? TaskSounds.channel(context, reminder.sound) : CHANNEL;
+        Notification notification = new Notification.Builder(context, channel)
+                .setSmallIcon(R.drawable.ic_notification).setContentTitle(reminder.title)
+                .setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setCategory(reminder.audible ? Notification.CATEGORY_ALARM : Notification.CATEGORY_REMINDER).build();
+        try {
+            context.getSystemService(NotificationManager.class).notify(onceNotification(reminder.id), notification);
+        } catch (SecurityException ignored) {
+            // Notification permission can be revoked between the check and posting.
+        }
+    }
+
     private static Notification.Action action(Context context, Task task, String action, int title, int icon) {
         Intent intent = new Intent(context, TaskActionReceiver.class).setAction(action)
                 .setData(Uri.parse("repeatremind://task/" + task.id + "/" + task.occurrenceId))
@@ -233,7 +269,9 @@ final class Reminders {
         long stale = next.atStartOfDay(zone).toInstant().toEpochMilli() - now.toEpochMilli();
         PendingIntent open = PendingIntent.getActivity(context, task.id, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification notification = new Notification.Builder(context, CHANNEL)
+        // An audible task posts on its sound's channel, as an alarm, so Do Not Disturb's alarm setting applies.
+        String channel = task.audible ? TaskSounds.channel(context, task) : CHANNEL;
+        Notification notification = new Notification.Builder(context, channel)
                 .setSmallIcon(R.drawable.ic_notification).setContentTitle(task.title)
                 .setContentText(task.reminder).setStyle(new Notification.BigTextStyle().bigText(task.reminder))
                 .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(Math.max(1, stale))
@@ -242,7 +280,7 @@ final class Reminders {
                         android.R.drawable.checkbox_on_background))
                 .addAction(action(context, task, TaskActionReceiver.IGNORE, R.string.ignore,
                         android.R.drawable.ic_menu_close_clear_cancel))
-                .setCategory(Notification.CATEGORY_REMINDER).build();
+                .setCategory(task.audible ? Notification.CATEGORY_ALARM : Notification.CATEGORY_REMINDER).build();
         try {
             context.getSystemService(NotificationManager.class).notify(task.id, notification);
         } catch (SecurityException ignored) {

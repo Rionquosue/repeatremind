@@ -23,6 +23,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.ScrollView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -40,9 +41,10 @@ import java.util.function.Supplier;
 
 public final class MainActivity extends BaseActivity {
     /** Rooms, switched with the icon bar; the work room has its own sub-rooms. */
-    static final int REMINDERS = 0, MISSED = 1, WORK = 2;
-    private static final String[] ROOMS = {"Reminders", "Missed days", "Work tracker"};
-    private static final int[] ICONS = {R.drawable.ic_room_reminders, R.drawable.ic_room_missed, R.drawable.ic_room_work};
+    static final int REMINDERS = 0, ONCE = 1, MISSED = 2, WORK = 3;
+    private static final String[] ROOMS = {"Reminders", "One time", "Missed days", "Work tracker"};
+    private static final int[] ICONS = {R.drawable.ic_room_reminders, R.drawable.ic_room_once, R.drawable.ic_room_missed,
+            R.drawable.ic_room_work};
     private static final DateTimeFormatter MISSED_DAY = DateTimeFormatter.ofPattern("EEE, MMM d, uuuu");
     private int room, workRoom;
     private final WorkRoom work = new WorkRoom(this);
@@ -149,6 +151,7 @@ public final class MainActivity extends BaseActivity {
         LinearLayout root = column();
         root.addView(header(ROOMS[room], button("Theme", this::chooseTheme)));
         boolean reminders = room == REMINDERS ? tasks.stream().anyMatch(Task::remindersActive)
+                : room == ONCE ? OneTime.nextAlarm(data.once) != Long.MAX_VALUE
                 : room == WORK && workRoom == WorkRoom.SCHEDULE && schedule != null && schedule.reminder;
         boolean notifications = !Reminders.allowed(this);
         if (reminders && (notifications || !Reminders.precise(this))) {
@@ -165,6 +168,8 @@ public final class MainActivity extends BaseActivity {
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         if (room == MISSED) {
             renderMissed(body, tasks);
+        } else if (room == ONCE) {
+            renderOnce(body);
         } else if (room == WORK) {
             work.render(body, workRoom, schedule);
         } else if (tasks.isEmpty()) {
@@ -173,6 +178,15 @@ public final class MainActivity extends BaseActivity {
             tasks.sort(Comparator.comparingLong(Task::nextAlarm));
             // Rows handle their own clicks, so the list needs no item listener.
             cardList(body, 112).setAdapter(new TaskAdapter(tasks));
+        }
+        if (room == ONCE) {
+            Button add = button("+", () -> launch(new Intent(this, OneTimeActivity.class)));
+            add.setContentDescription("Add one-time reminder");
+            add.setTextSize(32); add.setElevation(dp(3));
+            add.setBackground(background(palette.button, 32, false));
+            FrameLayout.LayoutParams floating = new FrameLayout.LayoutParams(dp(64), dp(64), Gravity.BOTTOM | Gravity.END);
+            floating.setMargins(dp(24), dp(24), dp(24), dp(24));
+            body.addView(add, floating);
         }
         if (room == REMINDERS) {
         Button add = button(tasks.isEmpty() ? "+  Add repeating task" : "+",
@@ -197,6 +211,7 @@ public final class MainActivity extends BaseActivity {
         }
         long next = tasks.stream().mapToLong(t -> t.nextDue).filter(t -> t > 0).min().orElse(Long.MAX_VALUE);
         if (schedule != null) next = Math.min(next, schedule.nextAlarm(Instant.now(), ZoneId.systemDefault()));
+        next = Math.min(next, OneTime.nextAlarm(data.once)); // So a reminder moves to Old on screen when it plays.
         if (!tasks.isEmpty() || schedule != null) next = Math.min(next, LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault())
                 .toInstant().toEpochMilli());
         if (resumed && next != Long.MAX_VALUE) {
@@ -271,6 +286,47 @@ public final class MainActivity extends BaseActivity {
         final Task task;
         final LocalDate date;
         MissedDay(Task task, LocalDate date) { this.task = task; this.date = date; }
+    }
+
+    /** Upcoming one-time reminders by time, then Old ones, newest first, each with Renew. */
+    private void renderOnce(FrameLayout body) {
+        List<OneTime> upcoming = new ArrayList<>(), old = new ArrayList<>();
+        for (OneTime reminder : data.once) (reminder.old ? old : upcoming).add(reminder);
+        upcoming.sort(Comparator.comparingLong(r -> r.at));
+        old.sort(Comparator.comparingLong((OneTime r) -> r.at).reversed());
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = column();
+        list.setPadding(dp(20), dp(8), dp(20), dp(112));
+        scroll.addView(list);
+        body.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        if (upcoming.isEmpty() && old.isEmpty()) {
+            list.addView(text("No one-time reminders yet. Tap + to add one; it plays once, then waits under Old "
+                    + "until you renew it.", 15, palette.secondary));
+            return;
+        }
+        if (!upcoming.isEmpty()) list.addView(label("Upcoming"));
+        for (OneTime reminder : upcoming) list.addView(onceCard(reminder), spaced());
+        if (!old.isEmpty()) list.addView(label("Old"));
+        for (OneTime reminder : old) list.addView(onceCard(reminder), spaced());
+    }
+
+    private LinearLayout onceCard(OneTime reminder) {
+        LinearLayout card = card(18);
+        TextView title = text(reminder.title, 19, palette.text);
+        title.setTypeface(null, Typeface.BOLD); card.addView(title);
+        String when = Instant.ofEpochMilli(reminder.at).atZone(ZoneId.systemDefault()).format(dayTime);
+        line(card, (reminder.old ? "Played · " : "Plays · ") + when + (reminder.audible ? " · Audible" : ""));
+        if (reminder.text != null && !reminder.text.isEmpty()) line(card, reminder.text);
+        Intent edit = new Intent(this, OneTimeActivity.class).putExtra("once_id", reminder.id);
+        if (reminder.old) {
+            Button renew = button("Renew", () -> launch(edit));
+            renew.setContentDescription("Renew: " + reminder.title);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            params.topMargin = dp(10);
+            card.addView(renew, params);
+        }
+        card.setOnClickListener(view -> launch(edit));
+        return card;
     }
 
     private void renderMissed(FrameLayout body, List<Task> tasks) {
